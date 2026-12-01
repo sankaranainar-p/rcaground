@@ -29,7 +29,8 @@ individual claims, on the same public benchmarks.
   family than the generator, with an NLI cross-encoder as a comparison point.
 - **A benchmark harness** (`rcaground.bench.run_benchmark`) with YAML
   configs, baselines (rule-based, RCAEval BARO, single-prompt LLM,
-  OpenRCA-style agent), AC@k and Avg@5 metrics, and run manifests.
+  OpenRCA-style agent), AC@k, Avg@5, MRR, Lift@k, and Hallucinated Dependency
+  Rate (HDR) metrics, and run manifests.
 - **A human-rating harness** for Cohen's kappa between automated judges and
   human raters.
 
@@ -62,6 +63,28 @@ pytest
 python -m rcaground.bench.run_benchmark --config src/rcaground/bench/configs/re1_ob_smoke.yaml
 ```
 
+## Use as a library
+
+Load a normalised failure case, rank its telemetry into a capped `EvidencePack`,
+and check whether an RCA claim is grounded in anomalous evidence:
+
+```python
+from rcaground.agents.evidence import EvidenceRanker
+from rcaground.agents.rca import Claim
+from rcaground.bench.faithfulness import FaithfulnessChecker
+from rcaground.signals.alert_synth import synthesize_alert
+from rcaground.signals.rcaeval import RCAEvalAdapter
+
+case, ground_truth = next(iter(RCAEvalAdapter("tests/fixtures/rcaeval", "RE1-OB")))
+pack = EvidenceRanker(case, synthesize_alert(case)).rank()
+
+top = pack.items[0]
+claim = Claim(text=f"{top.service} exhibited an anomaly", evidence_ids=[top.id])
+checker = FaithfulnessChecker(pack)
+stage1_ok, reason = checker.stage1_check(claim)  # offline existence + anomaly check
+# Full two-stage check (stage 1 + entailment judge): score = checker.check_claim(claim)
+```
+
 ## Running on full datasets
 
 ```bash
@@ -69,10 +92,16 @@ python scripts/download_rcaeval.py --dataset RE1-OB    # into data/rcaeval/
 python scripts/download_openrca.py --metadata-only     # into data/openrca/
 ```
 
-LLM-backed components read an OpenAI-compatible provider from the
-environment: `OLLAMA_BASE_URL` / `OLLAMA_MODEL` for a local model, or
-`GROQ_API_KEY` / `GROQ_MODEL`. With neither set, LLM baselines degrade to an
-empty ranking rather than failing.
+LLM-backed components read an OpenAI-compatible provider from the environment:
+`OLLAMA_BASE_URL` / `OLLAMA_MODEL` (default `llama3.1`) for a local model, or
+`GROQ_API_KEY` together with an explicit `GROQ_MODEL` (required; no default is
+hardcoded because cloud model tags rotate). With neither set, LLM baselines
+degrade to an empty ranking rather than failing.
+
+The committed study artefacts under `docs/faithfulness_task1.4/` were generated
+with `ollama:llama3.1` (RCA generator), `ollama:qwen3.8:27b` (primary chat
+judge, separate model family), and `cross-encoder/nli-deberta-v3-base` (NLI
+comparison judge).
 
 ## Repository layout
 
@@ -81,8 +110,9 @@ src/rcaground/
   signals/     benchmark adapters, shared types, alert synthesis
   graph/       dependency graph construction
   agents/      evidence ranking, reference RCA generator
-  bench/       harness, baselines, faithfulness checker, configs
+  bench/       harness, baselines, faithfulness checker, metrics, configs
   audit/       run manifests, cost and timing ledger
+  classifier/  fault taxonomy loader and normalisation helpers
   llm/         chat client and provider selection
   data/        fault taxonomy and alert rules
 scripts/       dataset downloaders with checksum verification
@@ -92,10 +122,10 @@ tests/         unit, adapter-contract and fixture-based tests
 
 ## Provenance
 
-This package was extracted from the author's AIOps research prototypes in
-[ai-agentic-works](https://github.com/sankaranainar-p/ai-agentic-works). The
-application-specific code (triage classifier, remediation, API) stays there;
-this repository holds only the domain-neutral evaluation core.
+This package was extracted from the author's AIOps research prototype in
+[ai-payment-reliability-engine](https://github.com/sankaranainar-p/ai-payment-reliability-engine).
+The application-specific code (triage classifier, remediation, API) lives
+there; this repository holds only the domain-neutral evaluation core.
 
 ## Contributing and support
 
