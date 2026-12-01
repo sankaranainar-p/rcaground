@@ -39,6 +39,13 @@ limits, is in [`docs/protocol.md`](docs/protocol.md).
 ## Installation
 
 ```bash
+pip install rcaground            # core package from PyPI
+pip install "rcaground[nli]"     # also the NLI comparison judge (pulls torch)
+```
+
+For development from a local clone:
+
+```bash
 pip install -e ".[dev]"          # core + test tools
 pip install -e ".[dev,nli]"      # also the NLI comparison judge (pulls torch)
 ```
