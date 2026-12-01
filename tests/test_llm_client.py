@@ -160,3 +160,26 @@ def test_llm_cache_dir_creation():
         client = LLMClient(cache_dir=cache_dir)
 
         assert cache_dir.exists()
+
+
+def test_groq_model_required(monkeypatch):
+    """GROQ_MODEL has no retired default and must be set explicitly."""
+    from rcaground.llm.providers import _groq_model
+
+    monkeypatch.delenv("GROQ_MODEL", raising=False)
+    with pytest.raises(ValueError, match="GROQ_MODEL must be set"):
+        _groq_model()
+
+    monkeypatch.setenv("GROQ_MODEL", "llama-3.3-70b-versatile")
+    assert _groq_model() == "llama-3.3-70b-versatile"
+
+
+def test_ollama_model_default_and_override(monkeypatch):
+    """OLLAMA_MODEL defaults to llama3.1 and respects env overrides."""
+    from rcaground.llm.providers import _ollama_model
+
+    monkeypatch.delenv("OLLAMA_MODEL", raising=False)
+    assert _ollama_model() == "llama3.1"
+
+    monkeypatch.setenv("OLLAMA_MODEL", "llama3.2:latest")
+    assert _ollama_model() == "llama3.2:latest"

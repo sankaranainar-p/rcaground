@@ -9,9 +9,10 @@ Provider priority:
 
 Environment variables:
     GROQ_API_KEY      Groq API key (activates Groq provider)
-    GROQ_MODEL        Groq model tag (default: llama3-8b-8192)
+    GROQ_MODEL        Groq model tag (required when GROQ_API_KEY is set)
     OLLAMA_BASE_URL   Base URL of the local Ollama server
-    OLLAMA_MODEL      Ollama model tag (default: llama3.1)
+    OLLAMA_MODEL      Ollama model tag (default: llama3.1; kept on a different
+                      model family than the Qwen chat judge)
 """
 
 from __future__ import annotations
@@ -29,7 +30,13 @@ def _groq_url() -> str:
     return "https://api.groq.com/openai/v1/chat/completions"
 
 def _groq_model() -> str:
-    return os.getenv("GROQ_MODEL", "llama3-8b-8192")
+    model = os.getenv("GROQ_MODEL", "").strip()
+    if not model:
+        raise ValueError(
+            "GROQ_MODEL must be set when GROQ_API_KEY is configured "
+            "(there is no default Groq model because cloud model tags rotate)."
+        )
+    return model
 
 def _ollama_configured() -> bool:
     return bool(os.getenv("OLLAMA_BASE_URL"))
