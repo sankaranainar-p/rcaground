@@ -31,10 +31,13 @@ dependencies = [
 [project.optional-dependencies]
 # Stage-2 NLI comparison judge (pulls torch; the model downloads on first use).
 nli = ["sentence-transformers>=3.0"]
-dev = ["pytest>=8.0", "pytest-asyncio>=0.23", "hypothesis>=6.100", "ruff>=0.6"]
+dev = ["pytest>=8.0", "pytest-asyncio>=0.23", "pytest-cov>=5.0", "hypothesis>=6.100", "ruff>=0.6"]
 
 [project.urls]
+Homepage = "https://pypi.org/project/rcaground/"
 Repository = "https://github.com/sankaranainar-p/rcaground"
+Documentation = "https://github.com/sankaranainar-p/rcaground/blob/main/docs/protocol.md"
+Changelog = "https://github.com/sankaranainar-p/rcaground/blob/main/CHANGELOG.md"
 Issues = "https://github.com/sankaranainar-p/rcaground/issues"
 
 [tool.hatch.version]
