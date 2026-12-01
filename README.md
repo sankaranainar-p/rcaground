@@ -1,6 +1,6 @@
 # rcaground
 
-[![PyPI version](https://img.shields.io/pypi/v/rcaground.svg)](https://pypi.org/project/rcaground/)
+[![PyPI version](https://img.shields.io/pypi/v/rcaground)](https://pypi.org/project/rcaground/)
 [![CI](https://github.com/sankaranainar-p/rcaground/actions/workflows/ci.yml/badge.svg)](https://github.com/sankaranainar-p/rcaground/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24707468.svg)](https://doi.org/10.5281/zenodo.24707468)
