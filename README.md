@@ -79,7 +79,11 @@ case, ground_truth = next(iter(RCAEvalAdapter("tests/fixtures/rcaeval", "RE1-OB"
 pack = EvidenceRanker(case, synthesize_alert(case)).rank()
 
 top = pack.items[0]
-claim = Claim(text=f"{top.service} exhibited an anomaly", evidence_ids=[top.id])
+claim = Claim(
+    text=f"{top.service} exhibited an anomaly",
+    evidence_ids=[top.id],
+    confidence=0.9,
+)
 checker = FaithfulnessChecker(pack)
 stage1_ok, reason = checker.stage1_check(claim)  # offline existence + anomaly check
 # Full two-stage check (stage 1 + entailment judge): score = checker.check_claim(claim)
@@ -98,10 +102,13 @@ LLM-backed components read an OpenAI-compatible provider from the environment:
 hardcoded because cloud model tags rotate). With neither set, LLM baselines
 degrade to an empty ranking rather than failing.
 
-The committed study artefacts under `docs/faithfulness_task1.4/` were generated
-with `ollama:llama3.1` (RCA generator), `ollama:qwen3.8:27b` (primary chat
-judge, separate model family), and `cross-encoder/nli-deberta-v3-base` (NLI
-comparison judge).
+The default RCA generator (`ollama:llama3.1`) and default primary chat judge
+(`ollama:qwen3.8:27b`) are intentionally chosen from different model families
+to avoid sibling-model grading bias. The committed study artefacts under
+`docs/faithfulness_task1.4/` were generated with `ollama:llama3.1` (RCA
+generator), `ollama:qwen3.8:27b` (primary chat judge), and
+`cross-encoder/nli-deberta-v3-base` (NLI comparison judge); study manifests
+record the exact model digests used for each run.
 
 ## Repository layout
 
