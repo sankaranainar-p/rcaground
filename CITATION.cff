@@ -8,9 +8,9 @@ authors:
     orcid: "https://orcid.org/0009-0006-1738-3863"
 repository-code: "https://github.com/sankaranainar-p/rcaground"
 license: Apache-2.0
-version: 0.1.0
+version: 0.1.1
 doi: "10.5281/zenodo.24707468"
-date-released: 2026-11-30
+date-released: 2026-12-05
 keywords:
   - root cause analysis
   - AIOps

@@ -6,6 +6,18 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-05
+
+### Added
+- JOSS paper draft (`paper/paper.md`, `paper/paper.bib`) and automated draft-PDF GitHub Actions workflow (`.github/workflows/paper.yml`).
+- `Use as a library` Python API example in `README.md` with an automated test (`tests/test_readme_example.py`) that executes it against the committed fixtures.
+- `src/rcaground/py.typed` (PEP 561 marker), PyPI project URLs in `pyproject.toml`, and coverage + non-editable wheel verification in CI.
+
+### Changed
+- `GROQ_MODEL` is now required when `GROQ_API_KEY` is configured instead of defaulting to the retired `llama3-8b-8192` model.
+- Updated `README.md` with PyPI installation commands, Zenodo DOI badge, MRR/Lift@k/HDR metrics, judge-family separation notes, and updated provenance pointing to `ai-payment-reliability-engine`.
+- Added Zenodo DOI (`10.5281/zenodo.24707468`) to `CITATION.cff` and unified `.mailmap` author entries.
+
 ## [0.1.0] - 2026-11-25
 
 ### Added
