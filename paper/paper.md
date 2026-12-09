@@ -8,7 +8,7 @@ tags:
   - faithfulness
   - microservices
 authors:
-  - name: Sankaranainar Paramasivan
+  - name: Sankaranainar Parmasivan
     orcid: 0009-0006-1738-3863
     affiliation: 1
 affiliations:

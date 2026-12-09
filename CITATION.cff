@@ -3,7 +3,7 @@ message: "If you use this software, please cite it using these metadata."
 title: "rcaground: Reproducible evaluation of evidence grounding in LLM-generated root cause analysis"
 type: software
 authors:
-  - family-names: "Paramasivan"
+  - family-names: "Parmasivan"
     given-names: "Sankaranainar"
     orcid: "https://orcid.org/0009-0006-1738-3863"
 repository-code: "https://github.com/sankaranainar-p/rcaground"
