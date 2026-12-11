@@ -30,6 +30,7 @@ Every run writes:
 from __future__ import annotations
 
 import argparse
+import inspect
 import json
 import platform
 import sys
@@ -39,7 +40,10 @@ from typing import Any
 
 import yaml
 
-from rcaground.bench.baselines import BASELINE_IDS
+from rcaground.bench.baselines import (
+    available_baseline_ids,
+    get_baseline,
+)
 from rcaground.bench.metrics import average_at_k, lift_at_k, mean_reciprocal_rank
 from rcaground.signals.types import FailureCase, GroundTruth
 
@@ -67,23 +71,18 @@ def _load_adapter(adapter_config: dict[str, Any]):
 
 
 def _load_baseline_rank_fn(baseline_id: str):
-    if baseline_id == "B1":
-        from rcaground.bench.baselines.rules import rank
-        return rank
-    if baseline_id == "B2":
-        from rcaground.bench.baselines.rcaeval_baseline import rank
-        return rank
-    if baseline_id == "B4":
-        from rcaground.bench.baselines.single_prompt_llm import rank
-        return rank
-    if baseline_id == "B5":
-        raise ValueError(
-            "B5 (rcaground.bench.baselines.openrca_agent) is not a per-FailureCase "
-            "ranking baseline like B1-B4 -- it scores OpenRCA-format "
-            "prediction CSVs directly via score_predictions(). Run it "
-            "separately; it is not wired into this generic harness loop."
-        )
-    raise ValueError(f"unknown baseline {baseline_id!r}; known: {BASELINE_IDS}")
+    return get_baseline(baseline_id)
+
+
+def _accepts_inject_time(rank_fn) -> bool:
+    try:
+        sig = inspect.signature(rank_fn)
+    except (TypeError, ValueError):
+        return False
+    for param in sig.parameters.values():
+        if param.kind == inspect.Parameter.VAR_KEYWORD or param.name == "inject_time":
+            return True
+    return False
 
 
 def load_config(path: str | Path) -> dict[str, Any]:
@@ -95,7 +94,8 @@ def load_config(path: str | Path) -> dict[str, Any]:
     if missing:
         raise ValueError(f"config missing required keys: {sorted(missing)}")
 
-    unknown_baselines = set(config["baselines"]) - set(BASELINE_IDS)
+    known = set(available_baseline_ids())
+    unknown_baselines = set(config["baselines"]) - known
     if unknown_baselines:
         raise ValueError(f"config names unknown baselines: {sorted(unknown_baselines)}")
 
@@ -119,6 +119,7 @@ def run_one_baseline(
     fault_type's AC@k/Avg@5 and counted in "errors".
     """
     rank_fn = _load_baseline_rank_fn(baseline_id)
+    pass_inject_time = _accepts_inject_time(rank_fn)
 
     per_fault: dict[str, list[tuple[list[str], str]]] = {}
     per_fault_n: dict[str, list[int]] = {}
@@ -130,7 +131,10 @@ def run_one_baseline(
         per_fault_n.setdefault(fault_type, [])
         error_counts.setdefault(fault_type, 0)
         try:
-            ranks = rank_fn(case, inject_time=ground_truth.inject_time)
+            if pass_inject_time:
+                ranks = rank_fn(case, inject_time=ground_truth.inject_time)
+            else:
+                ranks = rank_fn(case)
         except Exception:
             error_counts[fault_type] += 1
             continue

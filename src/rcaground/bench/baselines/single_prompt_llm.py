@@ -120,3 +120,8 @@ def rank(case: FailureCase, inject_time: int | None = None) -> list[str]:
     # so a hallucinated service name can't corrupt AC@k scoring.
     valid = set(services)
     return [s for s in parsed if isinstance(s, str) and s in valid]
+
+
+from rcaground.bench.baselines import register_baseline  # noqa: E402
+
+register_baseline("B4", rank)

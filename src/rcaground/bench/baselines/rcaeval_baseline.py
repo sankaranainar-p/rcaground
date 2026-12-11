@@ -132,3 +132,8 @@ def rank(case: FailureCase, inject_time: int, window_minutes: int = 20) -> list[
         if service not in seen:
             seen.append(service)
     return seen
+
+
+from rcaground.bench.baselines import register_baseline  # noqa: E402
+
+register_baseline("B2", rank)

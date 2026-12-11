@@ -63,3 +63,8 @@ def rank(case: FailureCase, inject_time: int | None = None) -> list[str]:
 
     ranked = sorted(service_scores.items(), key=lambda item: item[1], reverse=True)
     return [service for service, _score in ranked]
+
+
+from rcaground.bench.baselines import register_baseline  # noqa: E402
+
+register_baseline("B1", rank)
