@@ -89,6 +89,32 @@ stage1_ok, reason = checker.stage1_check(claim)  # offline existence + anomaly c
 # Full two-stage check (stage 1 + entailment judge): score = checker.check_claim(claim)
 ```
 
+## Extending: custom baselines
+
+Built-in per-case baselines (`B1`, `B2`, `B4`) register themselves in
+`rcaground.bench.baselines`. You can plug in external or domain-specific
+rankers (such as `B3`) with `register_baseline` and look them up with
+`get_baseline`:
+
+```python
+from rcaground.bench.baselines import get_baseline, register_baseline
+from rcaground.bench.run_benchmark import run_one_baseline
+
+def my_ranker(case, inject_time=None):
+    return sorted({k.split(":", 1)[0] for k in case.metrics})
+
+register_baseline("MY_BASE", my_ranker)
+fn = get_baseline("MY_BASE")
+```
+
+Once registered, `"MY_BASE"` can be listed in a benchmark YAML config's
+`baselines` field or passed directly to `run_one_baseline`. Unknown baseline
+IDs raise `ValueError` with the list of available IDs.
+
+For reproducibility, `rcaground.audit.manifest.get_git_info()` records the
+active git commit SHA and branch in run manifests via `git rev-parse`, falling
+back to `("unknown", "unknown")` when run outside a git repository.
+
 ## Running on full datasets
 
 ```bash

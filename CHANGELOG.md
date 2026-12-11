@@ -6,6 +6,22 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-10
+
+### Added
+- Baseline registry in `rcaground.bench.baselines` (`register_baseline(id, fn)`,
+  `unregister_baseline(id)`, `get_baseline(id)`, and `available_baseline_ids()`).
+  Built-in baselines (`B1`, `B2`, `B4`) register themselves on import, and
+  `run_benchmark` resolves all baselines through the registry (raising a clear
+  `ValueError` for unknown IDs).
+- `rcaground.audit.manifest.get_git_info()` implemented via `git rev-parse HEAD`
+  and `git rev-parse --abbrev-ref HEAD`, falling back to `("unknown", "unknown")`
+  outside a git repository.
+- Unit tests for manifest git info (`tests/test_audit_manifest.py`) and the
+  baseline registry including external baseline registration
+  (`tests/test_baseline_registry.py`), plus README documentation under
+  "Extending: custom baselines".
+
 ## [0.1.1] - 2026-12-05
 
 ### Added

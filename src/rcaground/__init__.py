@@ -11,4 +11,4 @@ Subpackages:
     rcaground.llm         provider-agnostic chat client
 """
 
-__version__ = "0.1.1"
+__version__ = "0.1.2"
