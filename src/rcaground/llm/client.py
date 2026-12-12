@@ -3,10 +3,10 @@ rcaground/llm/client.py — LLM client with model digest pinning and disk cache.
 
 Supports Ollama and vLLM backends with:
 - Model digest pinning for reproducibility
-- Temperature 0 (deterministic)
-- Optional seed for repeatability
-- Disk cache keyed by SHA256(model_digest, prompt)
-- No-live-calls mode for CI/replay testing
+- Temperature 0.0 (fixed, deterministic)
+- Optional seed for repeatability (included in cache key only when set)
+- Disk cache keyed by SHA-256 of (model_digest, system_prompt, prompt, max_tokens[, seed])
+- Live, record, and replay modes (via argument or RCAGROUND_LLM_MODE)
 """
 
 from __future__ import annotations
@@ -14,11 +14,34 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import time
+import warnings
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
 import httpx
+
+VALID_MODES = ("live", "record", "replay")
+LLM_MODE_ENV_VAR = "RCAGROUND_LLM_MODE"
+
+
+def _short_hash(text: str) -> str:
+    """Return a 12-hex-character SHA-256 prefix for logging and audit metadata."""
+    return hashlib.sha256(text.encode()).hexdigest()[:12]
+
+
+class CacheMiss(Exception):
+    """Raised in replay mode when no cached response exists for a request."""
+
+    def __init__(self, cache_key: str, model_digest: str, prompt_hash: str) -> None:
+        self.cache_key = cache_key
+        self.model_digest = model_digest
+        self.prompt_hash = prompt_hash
+        super().__init__(
+            f"Cache miss in replay mode: key={cache_key} "
+            f"model_digest={model_digest!r} prompt_hash={prompt_hash}"
+        )
 
 
 def _parse_model_digest(model_digest: str) -> tuple[str, str, str]:
@@ -55,20 +78,50 @@ class LLMClient:
     def __init__(
         self,
         cache_dir: str | Path = ".llm_cache",
-        live_calls_enabled: bool = True,
+        live_calls_enabled: Optional[bool] = None,
         http_capture: Optional[str | Path] = None,
+        mode: Optional[str] = None,
     ):
         """Initialize LLM client.
 
         Args:
-            cache_dir: Directory for disk cache
-            live_calls_enabled: False to disable live calls (cache-only mode for CI)
-            http_capture: if set, every LIVE request/response is appended to this
+            cache_dir: Directory for disk cache.
+            live_calls_enabled: Deprecated alias for ``mode`` (``False`` maps to
+                ``"replay"``, ``True`` maps to ``"live"``). Emits
+                ``DeprecationWarning`` when passed explicitly.
+            http_capture: If set, every live request/response is appended to this
                 JSONL file (verbatim URL + bodies) — for showing the real wire
                 traffic and checking response field names.
+            mode: One of ``"live"`` (read cache, call on miss, store),
+                ``"record"`` (always call and overwrite cache), or ``"replay"``
+                (cache only; raises ``CacheMiss`` on miss without opening a
+                network connection). Precedence: explicit ``mode`` argument >
+                deprecated ``live_calls_enabled`` argument > ``RCAGROUND_LLM_MODE``
+                environment variable > ``"live"``.
         """
+        if live_calls_enabled is not None:
+            warnings.warn(
+                "live_calls_enabled is deprecated; use mode='replay' or mode='live' instead.",
+                DeprecationWarning,
+                stacklevel=2,
+            )
+
+        if mode is not None:
+            resolved_mode = mode.strip().lower()
+        elif live_calls_enabled is not None:
+            resolved_mode = "live" if live_calls_enabled else "replay"
+        else:
+            env_mode = os.getenv(LLM_MODE_ENV_VAR, "").strip().lower()
+            resolved_mode = env_mode or "live"
+
+        if resolved_mode not in VALID_MODES:
+            raise ValueError(
+                f"Invalid LLM mode {resolved_mode!r}; expected one of {VALID_MODES}"
+            )
+
         self.cache_dir = Path(cache_dir)
-        self.live_calls_enabled = live_calls_enabled
+        self.mode = resolved_mode
+        self.live_calls_enabled = resolved_mode != "replay"
         self.http_capture = Path(http_capture) if http_capture else None
         self.total_tokens = 0  # cumulative generated-token count across call()s
         self.cache_dir.mkdir(parents=True, exist_ok=True)
@@ -112,19 +165,24 @@ class LLMClient:
         Returns:
             LLMResponse with text, model digest, cache status, token count
         """
-        cache_key = self._cache_key(model_digest, prompt, system_prompt, max_tokens)
+        cache_key = self._cache_key(
+            model_digest, prompt, system_prompt, max_tokens, seed=seed
+        )
 
-        # Try cache first
-        cached_response = self._load_cache(cache_key)
-        if cached_response is not None:
-            self.total_tokens += cached_response.tokens_used
-            return cached_response
+        # In live and replay modes, try the disk cache first.
+        # In record mode, bypass cache reads and overwrite the entry below.
+        if self.mode != "record":
+            cached_response = self._load_cache(cache_key)
+            if cached_response is not None:
+                self.total_tokens += cached_response.tokens_used
+                return cached_response
 
-        # If live calls disabled, fail
-        if not self.live_calls_enabled:
-            raise RuntimeError(
-                f"Live calls disabled and cache miss for {cache_key[:16]}... "
-                "(in no-live-calls mode, all responses must be cached)"
+        # In replay mode, never open a network connection.
+        if self.mode == "replay":
+            raise CacheMiss(
+                cache_key=cache_key,
+                model_digest=model_digest,
+                prompt_hash=_short_hash(prompt),
             )
 
         # Make live call
@@ -136,8 +194,17 @@ class LLMClient:
             seed=seed,
         )
 
-        # Save to cache
-        self._save_cache(cache_key, response)
+        # Save (or overwrite in record mode) with request audit metadata
+        request_meta = {
+            "request_model_digest": model_digest,
+            "seed": seed,
+            "max_tokens": max_tokens,
+            "system_prompt_hash": _short_hash(system_prompt) if system_prompt is not None else None,
+            "prompt_hash": _short_hash(prompt),
+            "mode": self.mode,
+            "timestamp": time.time(),
+        }
+        self._save_cache(cache_key, response, request_meta=request_meta)
         self.total_tokens += response.tokens_used
 
         return response
@@ -148,18 +215,27 @@ class LLMClient:
         prompt: str,
         system_prompt: Optional[str],
         max_tokens: int = 2000,
+        seed: Optional[int] = None,
     ) -> str:
-        """Compute SHA256 cache key from model, prompt, and token budget.
+        """Compute SHA-256 cache key from model, prompts, token budget, and optional seed.
 
-        `max_tokens` is part of the key: two calls with different budgets are
-        different calls, and a retry with a bigger budget must not read back a
-        cached truncated response.
+        - ``max_tokens`` is part of the key: two calls with different budgets are
+          different calls, and a retry with a bigger budget must not read back a
+          cached truncated response.
+        - ``seed`` is appended ONLY when ``seed is not None``, so every existing
+          cache entry written with ``seed=None`` keeps its exact pre-change key.
+        - Temperature is fixed at ``0.0`` in this client and is therefore not
+          keyed; if a ``temperature`` argument is ever added, it must enter the
+          key the same way (appended only when non-default/set) so existing
+          caches are not silently orphaned.
         """
         combined = f"{model_digest}\n{system_prompt or ''}\n{prompt}\nmax_tokens={max_tokens}"
+        if seed is not None:
+            combined += f"\nseed={seed}"
         return hashlib.sha256(combined.encode()).hexdigest()
 
     def _load_cache(self, cache_key: str) -> Optional[LLMResponse]:
-        """Load response from disk cache."""
+        """Load response from disk cache, ignoring any unknown/audit fields."""
         cache_file = self.cache_dir / f"{cache_key}.json"
         if cache_file.exists():
             try:
@@ -176,8 +252,13 @@ class LLMClient:
                 pass
         return None
 
-    def _save_cache(self, cache_key: str, response: LLMResponse) -> None:
-        """Save response to disk cache."""
+    def _save_cache(
+        self,
+        cache_key: str,
+        response: LLMResponse,
+        request_meta: Optional[dict] = None,
+    ) -> None:
+        """Save response (and optional request audit metadata) to disk cache."""
         cache_file = self.cache_dir / f"{cache_key}.json"
         data = {
             "text": response.text,
@@ -186,6 +267,8 @@ class LLMClient:
             "truncated": response.truncated,
             "tokens_in": response.tokens_in,
         }
+        if request_meta:
+            data.update(request_meta)
         cache_file.write_text(json.dumps(data))
 
     def _make_live_call(
