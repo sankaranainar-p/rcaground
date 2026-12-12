@@ -89,6 +89,40 @@ stage1_ok, reason = checker.stage1_check(claim)  # offline existence + anomaly c
 # Full two-stage check (stage 1 + entailment judge): score = checker.check_claim(claim)
 ```
 
+## Live, record and replay modes
+
+`rcaground.llm.client.LLMClient` supports three disk-cache modes, selected by
+the `mode` argument or the `RCAGROUND_LLM_MODE` environment variable (the
+explicit argument wins; default is `live`):
+
+- **`live`** (default): check the disk cache first; on a miss, call the backend
+  and store the response.
+- **`record`**: always call the backend and overwrite any existing cache entry.
+- **`replay`**: serve strictly from the disk cache without ever opening a
+  network connection. A miss raises `rcaground.llm.client.CacheMiss` naming the
+  full cache key, the model digest, and a short prompt hash.
+
+```python
+from rcaground.llm.client import CacheMiss, LLMClient
+
+client = LLMClient(cache_dir=".llm_cache", mode="replay")
+```
+
+Or via the environment when replaying `run_faithfulness_study.py`:
+
+```bash
+RCAGROUND_LLM_MODE=replay python -m rcaground.bench.run_faithfulness_study --llm-cache .llm_cache
+```
+
+Cache keys are the SHA-256 of `(model_digest, system_prompt, prompt, max_tokens)`,
+with `seed` appended only when `seed is not None` so existing `seed=None` cache
+entries keep their original keys (temperature is fixed at `0.0`). Each cache
+entry also records request audit metadata (`request_model_digest`, `seed`,
+`max_tokens`, `system_prompt_hash`, `prompt_hash`, `mode`, `timestamp`); readers
+ignore unknown fields so older cache files continue to load. The older
+`live_calls_enabled=False` flag remains supported as a deprecated alias for
+`mode="replay"` (emitting `DeprecationWarning`).
+
 ## Extending: custom baselines
 
 Built-in per-case baselines (`B1`, `B2`, `B4`) register themselves in

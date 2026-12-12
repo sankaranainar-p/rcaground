@@ -6,6 +6,16 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- `LLMClient` cache modes `live`, `record`, and `replay` (via `mode=` or
+  `RCAGROUND_LLM_MODE`, argument wins), `CacheMiss` exception naming the full
+  key, model digest and short prompt hash, optional `seed` in the cache key
+  (only when `seed is not None`, preserving all existing `seed=None` keys),
+  and per-entry request audit metadata (`request_model_digest`, `seed`,
+  `max_tokens`, `system_prompt_hash`, `prompt_hash`, `mode`, `timestamp`).
+  `live_calls_enabled` remains as a deprecated alias emitting
+  `DeprecationWarning`. (Refs #4)
+
 ## [0.1.2] - 2026-12-10
 
 ### Added
