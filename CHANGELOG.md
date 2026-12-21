@@ -14,6 +14,15 @@ uses [Semantic Versioning](https://semver.org/).
   multi-adapter prompt-leakage tests (`tests/test_prompt_leakage.py`). (Closes #28)
 
 ### Added
+- Name-blind evaluation mode (`rcaground.perturb.anonymize(case, seed=0)`,
+  `anonymize_evidence_pack`, `deanonymize_ranking`, and `--name-blind` in
+  `rcaground.bench.run_benchmark`): replaces all service names with sorted
+  `svc_NN` tokens across metrics, logs, traces, topology, and evidence packs
+  (longest-first on token boundaries, preserving metric suffixes and
+  tie-breaking), maps rankings back before scoring, and reports original vs
+  name-blind `AC@k`, `Avg@5`, `MRR`, and `Lift@5` side by side in `metrics.csv`.
+  Documented in `docs/protocol.md` and covered by `tests/test_name_blind.py`.
+  (Closes #29)
 - `LLMClient` cache modes `live`, `record`, and `replay` (via `mode=` or
   `RCAGROUND_LLM_MODE`, argument wins), `CacheMiss` exception naming the full
   key, model digest and short prompt hash, optional `seed` in the cache key
