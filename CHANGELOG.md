@@ -6,6 +6,13 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- Removed `CASE: {case_id}` from `RCAAgent` prompts (`src/rcaground/agents/rca.py`)
+  and `System: {case.system}` from the single-prompt LLM baseline
+  (`src/rcaground/bench/baselines/single_prompt_llm.py`) so ground-truth service
+  names, fault types, and dataset names cannot leak into model prompts. Added
+  multi-adapter prompt-leakage tests (`tests/test_prompt_leakage.py`). (Closes #28)
+
 ### Added
 - Name-blind evaluation mode (`rcaground.perturb.anonymize(case, seed=0)`,
   `anonymize_evidence_pack`, `deanonymize_ranking`, and `--name-blind` in

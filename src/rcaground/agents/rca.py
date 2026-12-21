@@ -77,8 +77,7 @@ _RCA_SYSTEM = (
     "evidence IDs. Never invent an ID. Never cite an ID that is not in the list."
 )
 
-_RCA_PROMPT = """CASE: {case_id}
-ALERT: {alert}
+_RCA_PROMPT = """ALERT: {alert}
 
 EVIDENCE (ranked; cite these IDs verbatim):
 {evidence}
@@ -94,8 +93,7 @@ Reply with ONLY a JSON object:
 }}
 Produce 3-6 claims. Each claim's evidence_ids must be a non-empty subset of the IDs above."""
 
-_RCA_PROMPT_EDGES = """CASE: {case_id}
-ALERT: {alert}
+_RCA_PROMPT_EDGES = """ALERT: {alert}
 
 EVIDENCE (ranked; cite these IDs verbatim):
 {evidence}
@@ -183,7 +181,6 @@ class RCAAgent:
             f"- {it.id}  (score {it.score:.2f}, {it.service}): {it.description}" for it in items
         )
         prompt = (_RCA_PROMPT_EDGES if self.request_edges else _RCA_PROMPT).format(
-            case_id=self.evidence_pack.case_id,
             alert=alert_text or "[silent alert]",
             evidence=rendered,
         )
