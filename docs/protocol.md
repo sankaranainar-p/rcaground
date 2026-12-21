@@ -76,3 +76,12 @@ Rules:
 - LLM components are called once per case at temperature 0; no repeat averaging is performed, and no between-repeat variance is reported.
 - Reported effect sizes accompany every significance test (Cohen's d for continuous metrics, Cohen's h for proportions such as accuracy).
 - Paired tests (Wilcoxon signed-rank) are used when comparing two configurations on the same case set; unpaired tests (Mann-Whitney U) are used only when case sets differ (e.g. RCAEval vs. OpenRCA).
+
+## Name-blind evaluation (`--name-blind`)
+
+To measure whether an LLM baseline relies on semantic service-name priors (for example recognising `cartservice` or `checkoutservice` from public microservice benchmarks) rather than telemetry signals, `rcaground.perturb.anonymize(case, seed=0)` replaces every service name in a `FailureCase` with a neutral `svc_NN` token (`svc_00`, `svc_01`, ...) and returns `(anonymized_case, mapping)`:
+
+- **Coverage**: Replaces service names consistently across metric keys (including RE1-SS keys such as `carts_container-cpu`), log services/messages/templates/raw fields, span services/operations, topology nodes/edges, and evidence IDs/descriptions, including pod or host forms such as `cartservice-7d9f`.
+- **Boundary & suffix safety**: Applies single-pass, longest-first replacement on non-alphanumeric token boundaries so shorter names (`cart`) never corrupt longer names (`cartservice`), and preserves metric suffixes (`cpu`, `latency`, `mem`, etc.).
+- **Tie-breaking invariance**: Assigns `svc_NN` tokens in sorted order of the original service names so deterministic baselines (such as B1) produce identical mapped-back rankings on original and anonymized cases.
+- **Harness usage**: Passing `--name-blind` to `python -m rcaground.bench.run_benchmark --config <cfg> --name-blind` runs each baseline on both original and anonymized cases, maps `svc_NN` rankings back through the inverse mapping before scoring, and reports original and name-blind `AC@1`, `AC@3`, `AC@5`, `Avg@5`, `MRR`, and `Lift@5` side by side in `metrics.csv` (`nb_*` columns).
