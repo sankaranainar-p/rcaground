@@ -52,7 +52,7 @@ def _build_case_summary(case: FailureCase, inject_time: int) -> tuple[str, list[
     valid-answer set the model's ranking is filtered against.
     """
     services = sorted({_service_of(k) for k in case.metrics})
-    lines = [f"System: {case.system}", "Services and largest post-injection deviation:"]
+    lines = ["Services and largest post-injection deviation:"]
 
     for service in services:
         best_metric, best_dev = None, 0.0

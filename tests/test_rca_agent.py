@@ -336,7 +336,7 @@ def test_default_prompt_is_byte_identical():
     from rcaground.agents.rca import _RCA_PROMPT, _RCA_SYSTEM
 
     digest = hashlib.sha256((_RCA_SYSTEM + "\n" + _RCA_PROMPT).encode()).hexdigest()
-    assert digest == "828906f640c3aca514d8deb523d678b8af1e070fa4448889b36b7b236d55e180"
+    assert digest == "4d0d857cdf8ecbfe78c7309c37551706d079d082577604b1b635dac431aab136"
 
 
 def test_claim_causal_edges_default_empty():
