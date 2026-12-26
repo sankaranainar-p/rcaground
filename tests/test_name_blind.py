@@ -17,7 +17,12 @@ from rcaground.agents.evidence import EvidenceRanker
 from rcaground.bench.baselines.rules import rank as b1_rank
 from rcaground.bench.run_benchmark import main as bench_main
 from rcaground.bench.run_benchmark import run_one_baseline
-from rcaground.perturb import anonymize, anonymize_evidence_pack, deanonymize_ranking
+from rcaground.perturb import (
+    anonymize,
+    anonymize_alert,
+    anonymize_evidence_pack,
+    deanonymize_ranking,
+)
 from rcaground.signals.alert_synth import synthesize_alert
 from rcaground.signals.rcaeval import RCAEvalAdapter
 from rcaground.signals.types import FailureCase, LogEvent, MetricSeries, Span
@@ -167,10 +172,18 @@ def test_no_original_service_name_survives_anywhere():
     for case in cases:
         anon, mapping = anonymize(case, seed=0)
         all_text = _all_strings(anon)
-        # Also verify EvidencePack built from anon_case and via anonymize_evidence_pack
-        pack_from_anon = EvidenceRanker(anon, synthesize_alert(anon)).rank()
+        orig_alert = synthesize_alert(case)
+        anon_alert = anonymize_alert(orig_alert, mapping)
+        all_text.extend([anon_alert.case_id, anon_alert.text])
+        if anon_alert.service:
+            all_text.append(anon_alert.service)
+        if anon_alert.metric_key:
+            all_text.append(anon_alert.metric_key)
+
+        # Also verify EvidencePack built from anon_case + anon_alert and via anonymize_evidence_pack
+        pack_from_anon = EvidenceRanker(anon, anon_alert).rank()
         pack_from_orig = anonymize_evidence_pack(
-            EvidenceRanker(case, synthesize_alert(case)).rank(), mapping
+            EvidenceRanker(case, orig_alert).rank(), mapping
         )
         for pack in (pack_from_anon, pack_from_orig):
             all_text.append(pack.case_id)
@@ -180,7 +193,10 @@ def test_no_original_service_name_survives_anywhere():
                     all_text.append(item.service)
 
         for orig_name in mapping:
-            pat = re.compile(rf"(?<![A-Za-z0-9]){re.escape(orig_name)}(?![A-Za-z0-9])")
+            pat = re.compile(
+                rf"(?<![A-Za-z0-9]){re.escape(orig_name)}(?![A-Za-z0-9])",
+                re.IGNORECASE,
+            )
             for text in all_text:
                 assert not pat.search(text), (
                     f"Original service name {orig_name!r} leaked into anonymized text: {text!r}"
@@ -260,3 +276,41 @@ def test_llm_baseline_svc_nn_maps_back_and_benchmark_reports_side_by_side(tmp_pa
     assert float(by_base["B4"]["nb_ac_at_1"]) == 1.0
     assert float(by_base["B4"]["nb_avg_at_5"]) == 1.0
     assert float(by_base["B4"]["nb_mrr"]) == 1.0
+
+
+def test_anonymize_alert_differs_only_in_service_names():
+    """anonymize_alert preserves template_style, monitor_id, and all non-service text,
+    differing from the original alert text only in service names."""
+    cases = [_synthetic_edge_case()]
+    for ds in ("RE1-OB", "RE2-OB"):
+        for case, _gt in RCAEvalAdapter(FIXTURE_ROOT, ds):
+            cases.append(case)
+
+    for case in cases:
+        orig_alert = synthesize_alert(case)
+        _anon_case, mapping = anonymize(case, seed=0)
+        anon_alert = anonymize_alert(orig_alert, mapping)
+
+        assert anon_alert.silent == orig_alert.silent
+        assert anon_alert.template_style == orig_alert.template_style
+        assert anon_alert.rule_id == orig_alert.rule_id
+        assert anon_alert.z_score == orig_alert.z_score
+        assert anon_alert.breach_time == orig_alert.breach_time
+        assert anon_alert.t0 == orig_alert.t0
+
+        # Replacing svc_NN tokens back with original names must recover orig_alert.text verbatim
+        inv = {anon: orig for orig, anon in mapping.items()}
+        inv_pat = re.compile(
+            r"(?<![A-Za-z0-9])(" + "|".join(re.escape(tok) for tok in sorted(inv, key=len, reverse=True)) + r")(?![A-Za-z0-9])"
+        )
+        restored_text = inv_pat.sub(lambda m: inv[m.group(1)], anon_alert.text)
+        assert restored_text == orig_alert.text
+
+        # No original service name may survive case-insensitively in the anonymized alert
+        for orig_name in mapping:
+            pat = re.compile(rf"(?<![A-Za-z0-9]){re.escape(orig_name)}(?![A-Za-z0-9])", re.IGNORECASE)
+            assert not pat.search(anon_alert.text)
+            if anon_alert.service:
+                assert not pat.search(anon_alert.service)
+            if anon_alert.metric_key:
+                assert not pat.search(anon_alert.metric_key)

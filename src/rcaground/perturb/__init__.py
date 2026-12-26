@@ -9,12 +9,14 @@ suffixes (`cpu`, `latency`, `mem`, ...) and deterministic tie-breaking order.
 
 from __future__ import annotations
 
+from dataclasses import replace as dataclass_replace
 import re
 from typing import Any
 
 import networkx as nx
 
 from rcaground.agents.evidence import EvidenceItem, EvidencePack
+from rcaground.signals.alert_synth import Alert
 from rcaground.signals.types import FailureCase, LogEvent, MetricSeries, Span
 
 # RE1-SS Prometheus metric keys fall back to "cluster:<svc>_container-..."
@@ -79,25 +81,27 @@ def _collect_service_names(case: FailureCase) -> list[str]:
 
 
 def _build_replacer(mapping: dict[str, str]):
-    """Build a single-pass longest-first token-boundary replacer.
+    """Build a single-pass, case-insensitive, longest-first token-boundary replacer.
 
     Token boundaries are non-alphanumeric characters (or start/end of string),
     so `cartservice` matches inside `cartservice-7d9f`, `carts_container-cpu`,
-    `kpi:cartservice:cpu`, and log/span text, while `cart` will never corrupt
-    `cartservice`.
+    `kpi:cartservice:cpu`, `hipstershop.CurrencyService/Convert`, and log/span
+    text, while `cart` will never corrupt `cartservice`.
     """
     if not mapping:
         return lambda text: text
 
     ordered_by_len = sorted(mapping.keys(), key=lambda s: (-len(s), s))
+    mapping_lower = {k.lower(): v for k, v in mapping.items()}
     pattern = re.compile(
-        r"(?<![A-Za-z0-9])(" + "|".join(re.escape(name) for name in ordered_by_len) + r")(?![A-Za-z0-9])"
+        r"(?<![A-Za-z0-9])(" + "|".join(re.escape(name) for name in ordered_by_len) + r")(?![A-Za-z0-9])",
+        re.IGNORECASE,
     )
 
     def _replace(text: str) -> str:
         if not text:
             return text
-        return pattern.sub(lambda m: mapping[m.group(1)], text)
+        return pattern.sub(lambda m: mapping_lower[m.group(1).lower()], text)
 
     return _replace
 
@@ -222,6 +226,40 @@ def anonymize(case: FailureCase, seed: int = 0) -> tuple[FailureCase, dict[str, 
         topology=new_topology,
     )
     return anon_case, mapping
+
+
+def anonymize_alert(alert: Alert, mapping: dict[str, str]) -> Alert:
+    """Rename service names in an existing ``Alert`` without re-synthesizing it.
+
+    Name-blind runs must call ``anonymize_alert(alert, mapping)`` rather than
+    ``synthesize_alert(anonymized_case)`` because ``synthesize_alert`` hashes
+    ``case_id`` to pick ``template_style`` and ``monitor_id``. Renaming in
+    place guarantees the anonymized alert differs from the original only in
+    service names.
+    """
+    replace = _build_replacer(mapping)
+    new_service = (
+        mapping.get(alert.service, replace(alert.service))
+        if alert.service is not None
+        else None
+    )
+    new_metric_key: str | None = None
+    if alert.metric_key is not None:
+        svc, sep, metric_name = alert.metric_key.partition(":")
+        new_svc = mapping.get(svc, replace(svc))
+        if sep:
+            new_metric = metric_name if metric_name.lower() in _METRIC_SUFFIXES else replace(metric_name)
+            new_metric_key = f"{new_svc}:{new_metric}"
+        else:
+            new_metric_key = new_svc
+
+    return dataclass_replace(
+        alert,
+        case_id=replace(alert.case_id),
+        service=new_service,
+        metric_key=new_metric_key,
+        text=replace(alert.text),
+    )
 
 
 def anonymize_evidence_pack(pack: EvidencePack, mapping: dict[str, str]) -> EvidencePack:
