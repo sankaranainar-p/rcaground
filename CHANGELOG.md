@@ -7,6 +7,14 @@ uses [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Fixed
+- Case-insensitive service-name matching in `rcaground.perturb.anonymize` so
+  mixed-case references such as `hipstershop.CurrencyService/Convert` are
+  anonymized while keeping longest-first token-boundary rules; added
+  `anonymize_alert(alert, mapping)` so name-blind runs rename the original
+  alert in place (preserving `template_style` and `monitor_id`) rather than
+  re-synthesizing from an anonymized `case_id`; documented in
+  `docs/protocol.md` that both committed faithfulness studies pre-date the
+  `CASE: {case_id}` prompt fix. (Refs #29)
 - Removed `CASE: {case_id}` from `RCAAgent` prompts (`src/rcaground/agents/rca.py`)
   and `System: {case.system}` from the single-prompt LLM baseline
   (`src/rcaground/bench/baselines/single_prompt_llm.py`) so ground-truth service

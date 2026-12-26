@@ -9,12 +9,14 @@ suffixes (`cpu`, `latency`, `mem`, ...) and deterministic tie-breaking order.
 
 from __future__ import annotations
 
+from dataclasses import replace as dataclass_replace
 import re
 from typing import Any
 
 import networkx as nx
 
 from rcaground.agents.evidence import EvidenceItem, EvidencePack
+from rcaground.signals.alert_synth import Alert
 from rcaground.signals.types import FailureCase, LogEvent, MetricSeries, Span
 
 # RE1-SS Prometheus metric keys fall back to "cluster:<svc>_container-..."
@@ -224,6 +226,40 @@ def anonymize(case: FailureCase, seed: int = 0) -> tuple[FailureCase, dict[str, 
         topology=new_topology,
     )
     return anon_case, mapping
+
+
+def anonymize_alert(alert: Alert, mapping: dict[str, str]) -> Alert:
+    """Rename service names in an existing ``Alert`` without re-synthesizing it.
+
+    Name-blind runs must call ``anonymize_alert(alert, mapping)`` rather than
+    ``synthesize_alert(anonymized_case)`` because ``synthesize_alert`` hashes
+    ``case_id`` to pick ``template_style`` and ``monitor_id``. Renaming in
+    place guarantees the anonymized alert differs from the original only in
+    service names.
+    """
+    replace = _build_replacer(mapping)
+    new_service = (
+        mapping.get(alert.service, replace(alert.service))
+        if alert.service is not None
+        else None
+    )
+    new_metric_key: str | None = None
+    if alert.metric_key is not None:
+        svc, sep, metric_name = alert.metric_key.partition(":")
+        new_svc = mapping.get(svc, replace(svc))
+        if sep:
+            new_metric = metric_name if metric_name.lower() in _METRIC_SUFFIXES else replace(metric_name)
+            new_metric_key = f"{new_svc}:{new_metric}"
+        else:
+            new_metric_key = new_svc
+
+    return dataclass_replace(
+        alert,
+        case_id=replace(alert.case_id),
+        service=new_service,
+        metric_key=new_metric_key,
+        text=replace(alert.text),
+    )
 
 
 def anonymize_evidence_pack(pack: EvidencePack, mapping: dict[str, str]) -> EvidencePack:
