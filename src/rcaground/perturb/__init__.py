@@ -79,25 +79,27 @@ def _collect_service_names(case: FailureCase) -> list[str]:
 
 
 def _build_replacer(mapping: dict[str, str]):
-    """Build a single-pass longest-first token-boundary replacer.
+    """Build a single-pass, case-insensitive, longest-first token-boundary replacer.
 
     Token boundaries are non-alphanumeric characters (or start/end of string),
     so `cartservice` matches inside `cartservice-7d9f`, `carts_container-cpu`,
-    `kpi:cartservice:cpu`, and log/span text, while `cart` will never corrupt
-    `cartservice`.
+    `kpi:cartservice:cpu`, `hipstershop.CurrencyService/Convert`, and log/span
+    text, while `cart` will never corrupt `cartservice`.
     """
     if not mapping:
         return lambda text: text
 
     ordered_by_len = sorted(mapping.keys(), key=lambda s: (-len(s), s))
+    mapping_lower = {k.lower(): v for k, v in mapping.items()}
     pattern = re.compile(
-        r"(?<![A-Za-z0-9])(" + "|".join(re.escape(name) for name in ordered_by_len) + r")(?![A-Za-z0-9])"
+        r"(?<![A-Za-z0-9])(" + "|".join(re.escape(name) for name in ordered_by_len) + r")(?![A-Za-z0-9])",
+        re.IGNORECASE,
     )
 
     def _replace(text: str) -> str:
         if not text:
             return text
-        return pattern.sub(lambda m: mapping[m.group(1)], text)
+        return pattern.sub(lambda m: mapping_lower[m.group(1).lower()], text)
 
     return _replace
 

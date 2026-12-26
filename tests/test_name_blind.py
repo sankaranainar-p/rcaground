@@ -180,7 +180,10 @@ def test_no_original_service_name_survives_anywhere():
                     all_text.append(item.service)
 
         for orig_name in mapping:
-            pat = re.compile(rf"(?<![A-Za-z0-9]){re.escape(orig_name)}(?![A-Za-z0-9])")
+            pat = re.compile(
+                rf"(?<![A-Za-z0-9]){re.escape(orig_name)}(?![A-Za-z0-9])",
+                re.IGNORECASE,
+            )
             for text in all_text:
                 assert not pat.search(text), (
                     f"Original service name {orig_name!r} leaked into anonymized text: {text!r}"
