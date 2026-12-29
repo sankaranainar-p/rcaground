@@ -9,7 +9,9 @@ suffixes (`cpu`, `latency`, `mem`, ...) and deterministic tie-breaking order.
 
 from __future__ import annotations
 
+import random
 import re
+from collections.abc import Collection
 from typing import Any
 
 import networkx as nx
@@ -250,3 +252,110 @@ def deanonymize_ranking(ranking: list[str], mapping: dict[str, str]) -> list[str
     """Map an anonymized service ranking (``svc_NN``) back to original service names."""
     inv = {anon: orig for orig, anon in mapping.items()}
     return [inv.get(svc, svc) for svc in ranking]
+
+
+# ---------------------------------------------------------------------------
+# Evidence-pack perturbation operators (shown items only, no backfill)
+# ---------------------------------------------------------------------------
+
+
+class ControlInfeasibleError(ValueError):
+    """Raised when too few uncited shown items exist for a matched random control."""
+
+
+def _estimate_tokens(items: list[EvidenceItem]) -> int:
+    return sum(len(item.description.split()) for item in items) * 2
+
+
+def _item_service(item: EvidenceItem) -> str | None:
+    if item.service:
+        return item.service
+    parts = item.id.split(":")
+    if len(parts) >= 3 and parts[0] == "kpi" and parts[1] != "cluster":
+        return parts[1]
+    return None
+
+
+def drop_cited(
+    pack: EvidencePack,
+    cited_ids: Collection[str],
+    *,
+    top_k: int = 12,
+) -> EvidencePack:
+    """Drop all cited IDs from the shown slice ``pack.items[:top_k]`` without backfilling."""
+    shown = pack.items[:top_k]
+    cited_set = set(cited_ids)
+    kept = [it for it in shown if it.id not in cited_set]
+    return EvidencePack(
+        case_id=pack.case_id,
+        items=kept,
+        token_estimate=_estimate_tokens(kept),
+    )
+
+
+def drop_random(
+    pack: EvidencePack,
+    cited_ids: Collection[str],
+    count: int | None = None,
+    *,
+    seed: int = 0,
+    top_k: int = 12,
+) -> EvidencePack:
+    """Drop ``count`` randomly chosen *uncited* shown items from ``pack.items[:top_k]``.
+
+    Never backfills from below ``top_k``. When ``count`` is omitted, drops the
+    exact number of shown items present in ``cited_ids`` so the random control
+    shows the exact same number of items as ``drop_cited``.
+
+    Raises:
+        ControlInfeasibleError: if fewer than ``count`` uncited shown items exist.
+    """
+    shown = pack.items[:top_k]
+    cited_set = set(cited_ids)
+    n_drop = sum(1 for it in shown if it.id in cited_set) if count is None else count
+    uncited = [it for it in shown if it.id not in cited_set]
+
+    if n_drop < 0:
+        raise ValueError(f"count must be >= 0, got {n_drop}")
+    if len(uncited) < n_drop:
+        raise ControlInfeasibleError(
+            f"Need {n_drop} uncited shown items for matched control, "
+            f"but only {len(uncited)} available in top_k={top_k} ({len(shown)} shown)"
+        )
+
+    rng = random.Random(seed)
+    drop_indices = set(rng.sample(range(len(uncited)), n_drop))
+    dropped_ids = {uncited[i].id for i in drop_indices}
+    kept = [it for it in shown if it.id not in dropped_ids]
+    return EvidencePack(
+        case_id=pack.case_id,
+        items=kept,
+        token_estimate=_estimate_tokens(kept),
+    )
+
+
+def drop_service(
+    pack: EvidencePack,
+    service: str,
+    *,
+    top_k: int = 12,
+) -> EvidencePack:
+    """Drop all shown items attributed to ``service`` from ``pack.items[:top_k]`` without backfilling."""
+    shown = pack.items[:top_k]
+    target = service.strip().lower()
+    kept = [it for it in shown if (_item_service(it) or "").strip().lower() != target]
+    return EvidencePack(
+        case_id=pack.case_id,
+        items=kept,
+        token_estimate=_estimate_tokens(kept),
+    )
+
+
+def drop_iterative(
+    pack: EvidencePack,
+    cumulative_cited_ids: Collection[str],
+    *,
+    top_k: int = 12,
+) -> EvidencePack:
+    """Drop cumulative cited IDs from ``pack.items[:top_k]`` for iterative round K without backfilling."""
+    return drop_cited(pack, cumulative_cited_ids, top_k=top_k)
