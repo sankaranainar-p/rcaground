@@ -14,6 +14,18 @@ uses [Semantic Versioning](https://semver.org/).
   multi-adapter prompt-leakage tests (`tests/test_prompt_leakage.py`). (Closes #28)
 
 ### Added
+- Counterfactual evidence-dependence evaluation (`rcaground.bench.dependence`
+  and shown-only perturbation operators `drop_cited`, `drop_random`,
+  `drop_service`, `drop_iterative` in `rcaground.perturb`): adds
+  `RCAAgent(..., allow_abstain=True)` with `INSUFFICIENT_EVIDENCE` abstention
+  and `all_cited_shown_ids` tracking (default prompt unchanged), computes
+  `S_cited`, `S_random`, `S_service`, paired `D = S_random - S_cited`,
+  abstention rates, iterative survival curve & area, grounding gap, seeded
+  paired bootstrap CIs, exact two-sided McNemar test, and `D` split by
+  `alert_names_predicted`, plus CLI `python -m rcaground.bench.dependence`
+  writing `per_case.jsonl`, `metrics.json`, and `manifest.json`. Documented in
+  `docs/protocol.md` and covered by offline mock-LLM tests in
+  `tests/test_evidence_dependence.py`. (Closes #33)
 - Name-blind evaluation mode (`rcaground.perturb.anonymize(case, seed=0)`,
   `anonymize_evidence_pack`, `deanonymize_ranking`, and `--name-blind` in
   `rcaground.bench.run_benchmark`): replaces all service names with sorted

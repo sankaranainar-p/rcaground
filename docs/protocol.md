@@ -85,3 +85,24 @@ To measure whether an LLM baseline relies on semantic service-name priors (for e
 - **Boundary & suffix safety**: Applies single-pass, longest-first replacement on non-alphanumeric token boundaries so shorter names (`cart`) never corrupt longer names (`cartservice`), and preserves metric suffixes (`cpu`, `latency`, `mem`, etc.).
 - **Tie-breaking invariance**: Assigns `svc_NN` tokens in sorted order of the original service names so deterministic baselines (such as B1) produce identical mapped-back rankings on original and anonymized cases.
 - **Harness usage**: Passing `--name-blind` to `python -m rcaground.bench.run_benchmark --config <cfg> --name-blind` runs each baseline on both original and anonymized cases, maps `svc_NN` rankings back through the inverse mapping before scoring, and reports original and name-blind `AC@1`, `AC@3`, `AC@5`, `Avg@5`, `MRR`, and `Lift@5` side by side in `metrics.csv` (`nb_*` columns).
+
+## Evidence dependence (`rcaground.bench.dependence`)
+
+Counterfactual evidence-dependence evaluation tests whether an LLM's root-cause prediction actually depends on the evidence items it cited, rather than persisting unchanged when its cited evidence is removed. Every run in this evaluation uses `RCAAgent(..., allow_abstain=True)`, which offers `INSUFFICIENT_EVIDENCE` as an explicit abstention option without altering the default prompt (`allow_abstain=False`).
+
+- **Shown-only perturbation operators (`rcaground.perturb`)**: All operators slice `pack.items[:top_k]` (default `top_k=12`) and **never backfill** from below `top_k`:
+  - `drop_cited`: removes every shown item cited by the model (including IDs cited in dropped claims, recorded in `RCAResult.all_cited_shown_ids`).
+  - `drop_random`: removes the exact same count of randomly sampled *uncited* shown items (seeded), ensuring `drop_cited` and `drop_random` present the exact same number of items. If fewer uncited shown items exist than the cited count, the case is marked `control_infeasible`, counted in `n_control_infeasible`, and excluded from `D`.
+  - `drop_service`: removes all shown items attributed to the model's `proposed_root_cause_service`.
+  - `drop_iterative(K)`: iteratively removes cumulative cited items across rounds `1..K` without backfilling.
+- **Fixed alert & diagnostics**: The alert text is synthesized once and held fixed across all conditions. Per case, the harness records `alert_names_predicted` (whether the alert names the original predicted service) and `remaining_shown_on_predicted_after_drop_cited`, and reports `D` split by `alert_names_predicted` (`true` vs `false`).
+- **Outcomes & exclusions**: Perturbed runs are classified by comparing `proposed_root_cause_service` (not `root_cause_service`) against the original run: `unchanged` (survived), `changed`, `abstained` (does not count as survived), or `invalid` (unparseable reply). `CacheMiss` always propagates and is never counted as `invalid`. Cases whose original run abstained, was invalid, or cited no shown items are excluded from survival metrics and counted in `excluded_counts`.
+- **Metrics**:
+  - `S_cited`, `S_random`, `S_service` — survival rates (fraction of cases with outcome `unchanged`).
+  - `D = S_random - S_cited` — paired evidence dependence computed over the exact same paired feasible cases (`n_paired_feasible`). `D ≈ 0` indicates the model ignores its cited evidence; `D ≈ 1` indicates the prediction depends on its cited items.
+  - `abstention_rate` — fraction of `abstained` outcomes per condition (`original`, `drop_cited`, `drop_random`, `drop_service`, and per iterative round).
+  - `survival_curve` & `survival_curve_area` — survival rate across rounds `0..K` (`round 0 = 1.0`) and normalized trapezoidal area under the curve in `[0, 1]`.
+  - `faithfulness_pass_rate` & `grounding_gap` — a case passes faithfulness iff it has at least one claim and every claim is `overall_faithful`; `grounding_gap = faithfulness_pass_rate - D`.
+- **Confidence intervals & hypothesis testing**:
+  - **Paired bootstrap** over cases (seeded, default `n_boot=2000`) computes 95% percentile CIs for `S_cited`, `S_random`, `S_service`, and `D`.
+  - **Exact two-sided McNemar test** compares `S_cited` vs `S_random` on the paired feasible cases using the binomial distribution over discordant pairs (`b` = survived under `drop_random` only; `c` = survived under `drop_cited` only). Exact McNemar is suited to this design because each case yields two paired **binary** survival outcomes (`unchanged` vs not) evaluated on the same case under two conditions, and the exact binomial tail remains valid even at small or moderate sample sizes where asymptotic $\chi^2$ approximations break down.

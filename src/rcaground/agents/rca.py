@@ -64,6 +64,8 @@ class RCAResult(BaseModel):
     proposed_root_cause_service: str = ""  # the model's raw summary value (audit trail)
     root_cause_verified: bool = False
     review_reason: str = ""
+    abstained: bool = False
+    all_cited_shown_ids: list[str] = Field(default_factory=list)
 
 
 # ---------------------------------------------------------------------------
@@ -111,6 +113,16 @@ Reply with ONLY a JSON object:
 Produce 3-6 claims. Each claim's evidence_ids must be a non-empty subset of the IDs above.
 causal_edges lists each fault propagation the claim asserts, as [source, target] service pairs meaning the fault spread from source to target; use [] if the claim asserts none."""
 
+_ABSTAIN_INSTRUCTION = (
+    '\nIf the shown evidence is insufficient to identify a root cause, '
+    'set "root_cause_service" to "INSUFFICIENT_EVIDENCE" and "claims" to [].'
+)
+
+_RCA_PROMPT_ABSTAIN = _RCA_PROMPT + _ABSTAIN_INSTRUCTION
+_RCA_PROMPT_EDGES_ABSTAIN = _RCA_PROMPT_EDGES + _ABSTAIN_INSTRUCTION
+
+ABSTAIN_TOKEN = "INSUFFICIENT_EVIDENCE"
+
 
 def _parse_edges(raw) -> list[tuple[str, str]]:
     """Keep only well-formed [source, target] string pairs; drop the rest."""
@@ -149,9 +161,15 @@ def _service_of(eid: str) -> Optional[str]:
 class RCAAgent:
     """Generates RCA with evidence-grounded claims."""
 
-    def __init__(self, evidence_pack: EvidencePack, request_edges: bool = False):
+    def __init__(
+        self,
+        evidence_pack: EvidencePack,
+        request_edges: bool = False,
+        allow_abstain: bool = False,
+    ):
         self.evidence_pack = evidence_pack
         self.request_edges = request_edges
+        self.allow_abstain = allow_abstain
         self.valid_evidence_ids = {item.id for item in evidence_pack.items}
         self.pack_services = {
             it.service for it in evidence_pack.items
@@ -180,7 +198,16 @@ class RCAAgent:
         rendered = "\n".join(
             f"- {it.id}  (score {it.score:.2f}, {it.service}): {it.description}" for it in items
         )
-        prompt = (_RCA_PROMPT_EDGES if self.request_edges else _RCA_PROMPT).format(
+        if self.request_edges and self.allow_abstain:
+            template = _RCA_PROMPT_EDGES_ABSTAIN
+        elif self.request_edges:
+            template = _RCA_PROMPT_EDGES
+        elif self.allow_abstain:
+            template = _RCA_PROMPT_ABSTAIN
+        else:
+            template = _RCA_PROMPT
+
+        prompt = template.format(
             alert=alert_text or "[silent alert]",
             evidence=rendered,
         )
@@ -203,7 +230,16 @@ class RCAAgent:
         parsed = _extract_json_object(resp.text)
 
         claims: list[Claim] = []
+        all_cited_shown: list[str] = []
+        seen_cited: set[str] = set()
         for raw in parsed.get("claims", []):
+            if isinstance(raw, dict):
+                raw_ids = raw.get("evidence_ids")
+                if isinstance(raw_ids, list):
+                    for eid in raw_ids:
+                        if isinstance(eid, str) and eid in shown_ids and eid not in seen_cited:
+                            seen_cited.add(eid)
+                            all_cited_shown.append(eid)
             try:
                 claims.append(
                     Claim(
@@ -222,6 +258,7 @@ class RCAAgent:
             claims=claims,
             contributing_factors=[str(f) for f in parsed.get("contributing_factors", [])],
             allowed_ids=shown_ids,
+            all_cited_shown_ids=all_cited_shown,
         )
 
     def _claim_drop_reason(self, claim: Claim, allowed_ids: set[str]) -> Optional[str]:
@@ -289,6 +326,7 @@ class RCAAgent:
         claims: list[Claim],
         contributing_factors: Optional[list[str]] = None,
         allowed_ids: Optional[set[str]] = None,
+        all_cited_shown_ids: Optional[list[str]] = None,
     ) -> RCAResult:
         """Create an RCAResult, dropping claims that fail validation and
         verifying the headline `root_cause_service` against what survives.
@@ -296,18 +334,31 @@ class RCAAgent:
         `allowed_ids` is the set citations are checked against — the prompt's
         shown subset when called from `generate`, else the whole pack.
         """
-        valid_claims, reasons = self._validate(
-            claims, allowed_ids if allowed_ids is not None else self.valid_evidence_ids
-        )
-        resolved, verified, review_reason = self._resolve_root_cause(
-            root_cause_service, valid_claims
-        )
+        effective_allowed = allowed_ids if allowed_ids is not None else self.valid_evidence_ids
+        if all_cited_shown_ids is None:
+            all_cited_shown_ids = list(
+                dict.fromkeys(
+                    eid for c in claims for eid in c.evidence_ids if eid in effective_allowed
+                )
+            )
+        proposed_clean = (root_cause_service or "").strip()
+        abstained = self.allow_abstain and proposed_clean.upper() == ABSTAIN_TOKEN
+
+        valid_claims, reasons = self._validate(claims, effective_allowed)
+        if abstained:
+            resolved = "unknown"
+            verified = False
+            review_reason = f"model abstained ({ABSTAIN_TOKEN})"
+        else:
+            resolved, verified, review_reason = self._resolve_root_cause(
+                root_cause_service, valid_claims
+            )
 
         try:
             return RCAResult(
                 case_id=self.evidence_pack.case_id,
                 root_cause_service=resolved,
-                proposed_root_cause_service=(root_cause_service or "").strip(),
+                proposed_root_cause_service=proposed_clean,
                 root_cause_verified=verified,
                 review_reason=review_reason,
                 probable_cause=probable_cause,
@@ -315,16 +366,20 @@ class RCAAgent:
                 claims=valid_claims,
                 dropped_claims=len(reasons),
                 drop_reasons=reasons,
+                abstained=abstained,
+                all_cited_shown_ids=all_cited_shown_ids,
             )
         except Exception:
             # If schema validation fails, return empty result
             return RCAResult(
                 case_id=self.evidence_pack.case_id,
                 root_cause_service="unknown",
-                proposed_root_cause_service=(root_cause_service or "").strip(),
+                proposed_root_cause_service=proposed_clean,
                 probable_cause="",
                 claims=[],
                 dropped_claims=len(claims),
                 drop_reasons=["RCAResult schema validation failed"],
                 review_reason="RCAResult schema validation failed",
+                abstained=abstained,
+                all_cited_shown_ids=all_cited_shown_ids,
             )
